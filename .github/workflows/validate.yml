@@ -1,0 +1,47 @@
+name: Validate Chat Ink PWA
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+
+jobs:
+  validate:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Validate manifest and static assets
+        run: |
+          node - <<'NODE'
+          const fs = require('node:fs');
+          const manifest = JSON.parse(fs.readFileSync('app/manifest.webmanifest', 'utf8'));
+          for (const key of ['name', 'short_name', 'start_url', 'display', 'icons']) {
+            if (!manifest[key]) throw new Error('Manifest member missing: ' + key);
+          }
+          for (const size of ['192x192', '512x512']) {
+            if (!manifest.icons.some(icon => icon.sizes === size && fs.existsSync('app/' + icon.src.replace(/^\.\//, '')))) {
+              throw new Error('PWA icon missing for ' + size);
+            }
+          }
+          if (!fs.existsSync('app/sw.js') || !fs.existsSync('app/index.html')) {
+            throw new Error('PWA shell is incomplete');
+          }
+          NODE
+      - name: Check service worker syntax
+        run: node --check app/sw.js
+      - name: Check inline JavaScript syntax
+        run: |
+          node - <<'NODE'
+          const fs = require('node:fs');
+          const html = fs.readFileSync('app/index.html', 'utf8');
+          const scripts = [...html.matchAll(/<script(?![^>]*\bsrc=)[^>]*>([\s\S]*?)<\/script>/gi)];
+          if (!scripts.length) throw new Error('No inline scripts found');
+          scripts.forEach((match, index) => {
+            fs.writeFileSync('/tmp/chatink-' + index + '.js', match[1]);
+          });
+          NODE
+          for file in /tmp/chatink-*.js; do node --check "$file"; done
