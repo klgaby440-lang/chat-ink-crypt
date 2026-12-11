@@ -1216,7 +1216,7 @@ applyAll();
   <button id="ciCryptLogin" class="ci-btn">Continuer avec CRYPT</button>
   <div style="height:1px;background:#ffffff20;margin:18px 0"></div>
   <label>E-mail pour Chat Ink uniquement</label><input id="ciEmail" type="email" autocomplete="email" placeholder="nom@exemple.com">
-  <label>Mot de passe</label><input id="ciPassword" type="password" minlength="8" autocomplete="new-password" placeholder="8 caractères minimum">
+  <label>Mot de passe</label><input id="ciPassword" type="password" minlength="10" autocomplete="new-password" placeholder="8 caractères minimum">
   <button id="ciChatLogin" class="ci-btn ci-secondary">Se connecter à Chat Ink</button>
   <button id="ciChatRegister" class="ci-btn ci-secondary">Créer un compte Chat Ink</button>
   <div id="ciAuthError" class="ci-error" role="alert"></div>
@@ -1304,13 +1304,19 @@ async function connectWithCrypt(){
 }
 async function connectWithChatInk(create){
  errorTo("ciAuthError","");
- await initFirebase();
  const email=$("ciEmail").value.trim(),password=$("ciPassword").value;
  if(!email||!password)throw new Error("Saisis ton e-mail et ton mot de passe.");
- const result=create
-  ? await firebaseSdk.createUserWithEmailAndPassword(firebaseAuth,email,password)
-  : await firebaseSdk.signInWithEmailAndPassword(firebaseAuth,email,password);
- setToken(await result.user.getIdToken(true),"firebase");
+ const endpoint=create?"/api/chatink/auth/register":"/api/chatink/auth/login";
+ const body=create
+  ? {email,password,display_name:(email.split("@")[0]||"Utilisateur").slice(0,80)}
+  : {identifier:email,password};
+ const response=await fetch(API+endpoint,{
+  method:"POST",headers:{"Content-Type":"application/json"},
+  body:JSON.stringify(body),cache:"no-store"
+ });
+ const data=await response.json().catch(()=>({}));
+ if(!response.ok)throw new Error(data.detail||"Connexion Chat Ink impossible.");
+ setToken(data.access_token,"local");
  await openWorkspace();
 }
 function formatDate(value){try{return new Date(value).toLocaleString()}catch(_){return""}}
