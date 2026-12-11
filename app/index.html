@@ -1430,7 +1430,7 @@ async function uploadOne(file){
     const range=probe.headers.get("Range");
     offset=range?Math.min(file.size,Number(range.split("-").pop())+1):offset;
    }else if(probe.ok){offset=file.size;}
-   else if(!range)throw error;
+   else throw error;
   }
  }
  return session.attachment_id;
