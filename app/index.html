@@ -1255,10 +1255,17 @@ const MANAGE="https://manageink.onrender.com";
 const STORE_KEY="chatink-crypt-token";
 const $=id=>document.getElementById(id);
 let liveToken=sessionStorage.getItem(STORE_KEY)||"";
+let liveAuthType=sessionStorage.getItem("chatink-token-type")||"crypt";
 let currentProfile=null,currentConversation=null,pollHandle=null,searchDelay=null;
 let firebaseAuth=null,firebaseSdk=null;
 const headers=()=>({"Content-Type":"application/json","Authorization":"Bearer "+liveToken});
 async function api(path,options={}){
+ if(liveAuthType==="firebase"){
+  await initFirebase();
+  if(!firebaseAuth.currentUser)throw new Error("Reconnecte-toi à ton compte Chat Ink.");
+  liveToken=await firebaseAuth.currentUser.getIdToken();
+  sessionStorage.setItem(STORE_KEY,liveToken);
+ }
  const response=await fetch(API+path,{...options,headers:{...headers(),...(options.headers||{})},cache:"no-store"});
  const data=await response.json().catch(()=>({}));
  if(!response.ok)throw new Error(data.detail||"Le serveur Chat Ink est momentanément indisponible.");
@@ -1267,18 +1274,23 @@ async function api(path,options={}){
 function errorTo(el,message){$(el).textContent=message||"Une erreur est survenue."}
 function showLive(){ $("ciLive").classList.add("on"); if(!liveToken){$("ciAuthPanel").hidden=false;$("ciWorkspace").hidden=true;} }
 function closeLive(){ $("ciLive").classList.remove("on");if(pollHandle){clearInterval(pollHandle);pollHandle=null;} }
-function setToken(value){liveToken=value;sessionStorage.setItem(STORE_KEY,value);}
-function clearToken(){liveToken="";sessionStorage.removeItem(STORE_KEY);currentProfile=null;currentConversation=null;if(firebaseAuth&&firebaseSdk)firebaseSdk.signOut(firebaseAuth).catch(()=>{});}
+function setToken(value,type="crypt"){liveToken=value;liveAuthType=type;sessionStorage.setItem(STORE_KEY,value);sessionStorage.setItem("chatink-token-type",type);}
+function clearToken(){liveToken="";sessionStorage.removeItem(STORE_KEY);sessionStorage.removeItem("chatink-token-type");liveAuthType="crypt";currentProfile=null;currentConversation=null;if(firebaseAuth&&firebaseSdk)firebaseSdk.signOut(firebaseAuth).catch(()=>{});}
 async function initFirebase(){
  if(firebaseAuth)return;
- const [{initializeApp,getApps},{getAuth,createUserWithEmailAndPassword,signInWithEmailAndPassword,signOut}] = await Promise.all([
+ const [{initializeApp,getApps},{getAuth,createUserWithEmailAndPassword,signInWithEmailAndPassword,signOut,onAuthStateChanged}] = await Promise.all([
   import("https://www.gstatic.com/firebasejs/10.7.1/firebase-app.js"),
   import("https://www.gstatic.com/firebasejs/10.7.1/firebase-auth.js")
  ]);
- firebaseSdk={createUserWithEmailAndPassword,signInWithEmailAndPassword,signOut};
+ firebaseSdk={createUserWithEmailAndPassword,signInWithEmailAndPassword,signOut,onAuthStateChanged};
  const config={apiKey:"AIzaSyDJPf1206nZjpw58OOnCpX4Gq9YFFQ0nUU",authDomain:"llink-ee40e.firebaseapp.com",projectId:"llink-ee40e"};
  const app=getApps().length?getApps()[0]:initializeApp(config);
  firebaseAuth=getAuth(app);
+ if(liveAuthType==="firebase"){
+  await new Promise((resolve,reject)=>{
+   const unsub=firebaseSdk.onAuthStateChanged(firebaseAuth,user=>{unsub();user?resolve(user):reject(new Error("Session Chat Ink expirée. Reconnecte-toi."));},reject);
+  });
+ }
 }
 async function connectWithCrypt(){
  errorTo("ciAuthError","");
@@ -1298,7 +1310,7 @@ async function connectWithChatInk(create){
  const result=create
   ? await firebaseSdk.createUserWithEmailAndPassword(firebaseAuth,email,password)
   : await firebaseSdk.signInWithEmailAndPassword(firebaseAuth,email,password);
- setToken(await result.user.getIdToken(true));
+ setToken(await result.user.getIdToken(true),"firebase");
  await openWorkspace();
 }
 function formatDate(value){try{return new Date(value).toLocaleString()}catch(_){return""}}
